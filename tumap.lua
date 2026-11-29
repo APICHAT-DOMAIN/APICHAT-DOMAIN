@@ -1,6 +1,6 @@
 --[[========================================================
     ⚡ APICHAT DOMAIN ⚡
-    v2.7 - ULTRA SOLID FLAT COLOR (NO TEXTURE / PURE GREEN)
+    v2.7.1 - ULTRA SOLID FLAT COLOR + VEHICLE SPEED
 ========================================================]]--
 
 local Players = game:GetService("Players")
@@ -55,6 +55,8 @@ end)
 local conns = {}
 
 local walkSpeed = 16
+local vehicleSpeed = 50
+local vehicleSpeedEnabled = false
 local jumpInfinite = false
 local invisibleEnabled = false
 local noclipEnabled = false
@@ -73,6 +75,7 @@ local jumpConnection
 local noclipConnection
 local godConnection
 local autoInteractConnection
+local vehicleSpeedConnection
 local playerESPConnection
 local npcESPConnection
 
@@ -99,6 +102,8 @@ local translations = {
         
         playerAbility = "⚡ ความสามารถผู้เล่น",
         walkSpeed = "🏃 วิ่งไว",
+        vehicleSpeedToggle = "🚗 เพิ่มความเร็วรถ",
+        vehicleSpeedSlider = "🏎️ ความเร็วรถ",
         infiniteJump = "🦘 กระโดดไม่จำกัด",
         invisible = "👻 หายตัว (บางแมพ)",
         noclip = "🚪 ทะลุกำแพง",
@@ -156,6 +161,8 @@ local translations = {
         
         playerAbility = "⚡ Player Abilities",
         walkSpeed = "🏃 WalkSpeed",
+        vehicleSpeedToggle = "🚗 Vehicle Speed Boost",
+        vehicleSpeedSlider = "🏎️ Vehicle Speed",
         infiniteJump = "🦘 Infinite Jump",
         invisible = "👻 Invisible (Some Games)",
         noclip = "Noclip",
@@ -222,6 +229,8 @@ end
 --========================================================
 
 local walkSpeedControl
+local vehicleSpeedControlSlider
+local vehicleSpeedControlToggle
 local jumpControl
 local invisibleEnabledToggle
 local noclipControl
@@ -287,6 +296,7 @@ gui.Destroying:Connect(function()
     if noclipConnection then pcall(function() noclipConnection:Disconnect() end) end
     if godConnection then pcall(function() godConnection:Disconnect() end) end
     if autoInteractConnection then pcall(function() autoInteractConnection:Disconnect() end) end
+    if vehicleSpeedConnection then pcall(function() vehicleSpeedConnection:Disconnect() end) end
 end)
 
 --========================================================
@@ -934,7 +944,7 @@ discordBtn.MouseButton1Click:Connect(function()
 end)
 
 --========================================================
--- PLAYER PAGE
+-- PLAYER PAGE (WITH VEHICLE SPEED)
 --========================================================
 
 local playerCard = createCard(pages.player, "⚡", "playerAbility", 1, true)
@@ -943,6 +953,44 @@ walkSpeedControl = createSlider(playerCard, "walkSpeed", 1, 1000, 16, function(v
     walkSpeed = v
     local hum = getHumanoid()
     if hum then pcall(function() hum.WalkSpeed = v end) end
+end)
+
+vehicleSpeedControlSlider = createSlider(playerCard, "vehicleSpeedSlider", 10, 500, 50, function(v)
+    vehicleSpeed = v
+end)
+
+vehicleSpeedControlToggle = createToggle(playerCard, "vehicleSpeedToggle", false, function(v)
+    vehicleSpeedEnabled = v
+    if v then
+        if vehicleSpeedConnection then vehicleSpeedConnection:Disconnect() end
+        vehicleSpeedConnection = RunService.Heartbeat:Connect(function()
+            if not vehicleSpeedEnabled then return end
+            local char = getCharacter()
+            if not char then return end
+            local humanoid = char:FindFirstChildOfClass("Humanoid")
+            if humanoid and humanoid.SeatPart then
+                local seat = humanoid.SeatPart
+                if seat:IsA("VehicleSeat") then
+                    seat.MaxSpeed = vehicleSpeed
+                    if seat.Throttle > 0 then
+                        seat.AssemblyLinearVelocity = seat.CFrame.LookVector * vehicleSpeed
+                    elseif seat.Throttle < 0 then
+                        seat.AssemblyLinearVelocity = -seat.CFrame.LookVector * (vehicleSpeed / 2)
+                    end
+                elseif seat:IsA("Seat") then
+                    local vehicleModel = seat.Parent
+                    if vehicleModel then
+                        local rootPart = vehicleModel.PrimaryPart or vehicleModel:FindFirstChild("HumanoidRootPart") or vehicleModel:FindFirstChildWhichIsA("BasePart")
+                        if rootPart then
+                            rootPart.AssemblyLinearVelocity = rootPart.CFrame.LookVector * (vehicleSpeed / 2)
+                        end
+                    end
+                end
+            end
+        end)
+    else
+        if vehicleSpeedConnection then vehicleSpeedConnection:Disconnect(); vehicleSpeedConnection = nil end
+    end
 end)
 
 jumpControl = createToggle(playerCard, "infiniteJump", false, function(v)
@@ -1189,7 +1237,6 @@ fpsBoostControl = createToggle(
         boostFPSActive = v
         pcall(function()
             if v then
-                -- 1. ตั้งค่าแสงสว่างให้เคลียร์ ชัดเจน ไร้เงารบกวน
                 Lighting.GlobalShadows = false
                 Lighting.Brightness = 3
                 Lighting.ClockTime = 12
@@ -1208,7 +1255,6 @@ fpsBoostControl = createToggle(
                     settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
                 end)
 
-                -- 2. เคลียร์น้ำใน Terrain ให้ใสเรียบแบนไร้คลื่น
                 if Terrain then
                     Terrain.WaterWaveSize = 0
                     Terrain.WaterWaveTransparency = 1
@@ -1217,13 +1263,11 @@ fpsBoostControl = createToggle(
                     Terrain.Decoration = false
                 end
 
-                -- 3. ลบเท็กซ์เจอร์ ลวดลาย พื้นผิวDecal/Texture และบังคับวัตถุทุกชิ้นเป็นสีเรียบ SmoothPlastic
                 for _, obj in ipairs(Workspace:GetDescendants()) do
                     if obj:IsA("BasePart") then
                         obj.Material = Enum.Material.SmoothPlastic
                         obj.Reflectance = 0
                         obj.CastShadow = false
-                        -- ปรับพื้นหรือวัตถุด้านล่างให้เป็นสีเขียวสะอาดตาแบบไม่มีลาย (หรือปรับโทนสีพื้นผิวหลัก)
                         obj.Color = Color3.fromRGB(120, 200, 120)
                     elseif obj:IsA("Decal") or obj:IsA("Texture") or obj:IsA("SpecialMesh") or obj:IsA("MeshPart") then
                         pcall(function() obj:Destroy() end)
@@ -1312,6 +1356,8 @@ local function saveSettings()
     return pcall(function()
         local data = {
             walkSpeed = walkSpeed,
+            vehicleSpeed = vehicleSpeed,
+            vehicleSpeedEnabled = vehicleSpeedEnabled,
             jumpInfinite = jumpInfinite,
             invisibleEnabled = invisibleEnabled,
             noclipEnabled = noclipEnabled,
@@ -1367,6 +1413,12 @@ resetBtn.MouseButton1Click:Connect(function()
     if walkSpeedControl then walkSpeedControl.Set(16, false) end
     local hum = getHumanoid()
     if hum then pcall(function() hum.WalkSpeed = 16 end) end
+    
+    vehicleSpeed = 50
+    if vehicleSpeedControlSlider then vehicleSpeedControlSlider.Set(50, false) end
+    vehicleSpeedEnabled = false
+    if vehicleSpeedControlToggle then vehicleSpeedControlToggle.Set(false, false) end
+    if vehicleSpeedConnection then vehicleSpeedConnection:Disconnect(); vehicleSpeedConnection = nil end
     
     jumpInfinite = false
     if jumpControl then jumpControl.Set(false, false) end
@@ -1445,6 +1497,8 @@ task.defer(function()
     local success, data = pcall(function() return HttpService:JSONDecode(readfile(SETTINGS_FILE)) end)
     if success and type(data) == "table" then
         if data.walkSpeed then walkSpeedControl.Set(data.walkSpeed, true) end
+        if data.vehicleSpeed then vehicleSpeedControlSlider.Set(data.vehicleSpeed, true) end
+        if data.vehicleSpeedEnabled then vehicleSpeedControlToggle.Set(true, true) end
         if data.jumpInfinite then jumpControl.Set(true, true) end
         if data.invisibleEnabled then invisibleEnabledToggle.Set(true, true) end
         if data.noclipEnabled then noclipControl.Set(true, true) end
@@ -1474,4 +1528,4 @@ task.spawn(function()
     end)
 end)
 
-print("⚡ APICHAT DOMAIN v2.7 Loaded Successfully!")
+print("⚡ APICHAT DOMAIN v2.7.1 Loaded Successfully with Vehicle Speed!")
