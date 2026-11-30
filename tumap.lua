@@ -1,6 +1,6 @@
 --[[========================================================
     ⚡ APICHAT DOMAIN ⚡
-    v2.7.1 - ULTRA SOLID FLAT COLOR + VEHICLE SPEED
+    v2.7.5 - UNIVERSAL VEHICLE SPEED + EASY STEERING & BRAKE
 ========================================================]]--
 
 local Players = game:GetService("Players")
@@ -102,10 +102,10 @@ local translations = {
         
         playerAbility = "⚡ ความสามารถผู้เล่น",
         walkSpeed = "🏃 วิ่งไว",
-        vehicleSpeedToggle = "🚗 เพิ่มความเร็วรถ",
-        vehicleSpeedSlider = "🏎️ ความเร็วรถ",
+        vehicleSpeedToggle = "🚗 เพิ่มความเร็วยานพาหนะทั้งหมด (ควบคุมง่าย/เลี้ยวดี)",
+        vehicleSpeedSlider = "🏎️ ความเร็วยานพาหนะ",
         infiniteJump = "🦘 กระโดดไม่จำกัด",
-        invisible = "👻 หายตัว (บางแมพ)",
+        invisible = "👻 หายตัว (ตัวละครอยู่กับที่)",
         noclip = "🚪 ทะลุกำแพง",
         godMode = "🛡️ อมตะ (บางแมพ)",
         playerWarning = "⚠️ ความสามารถที่เขียนว่า (บางแมพ) ขึ้นอยู่กับระบบของเกมและการตรวจสอบจากเซิร์ฟเวอร์",
@@ -161,10 +161,10 @@ local translations = {
         
         playerAbility = "⚡ Player Abilities",
         walkSpeed = "🏃 WalkSpeed",
-        vehicleSpeedToggle = "🚗 Vehicle Speed Boost",
+        vehicleSpeedToggle = "🚗 Universal Vehicle Speed (Easy Steering & Brake)",
         vehicleSpeedSlider = "🏎️ Vehicle Speed",
         infiniteJump = "🦘 Infinite Jump",
-        invisible = "👻 Invisible (Some Games)",
+        invisible = "👻 Safe Invisible (Stays in place)",
         noclip = "Noclip",
         godMode = "🛡️ God Mode (Some Games)",
         playerWarning = "⚠️ Abilities marked with (Some Games) depend on game systems and server-side checks.",
@@ -944,7 +944,7 @@ discordBtn.MouseButton1Click:Connect(function()
 end)
 
 --========================================================
--- PLAYER PAGE (WITH VEHICLE SPEED)
+-- PLAYER PAGE (UNIVERSAL VEHICLE SPEED + EASY STEERING/BRAKE)
 --========================================================
 
 local playerCard = createCard(pages.player, "⚡", "playerAbility", 1, true)
@@ -970,20 +970,25 @@ vehicleSpeedControlToggle = createToggle(playerCard, "vehicleSpeedToggle", false
             local humanoid = char:FindFirstChildOfClass("Humanoid")
             if humanoid and humanoid.SeatPart then
                 local seat = humanoid.SeatPart
+                local vehicleModel = seat.Parent
+                local rootPart = vehicleModel and (vehicleModel.PrimaryPart or vehicleModel:FindFirstChild("HumanoidRootPart") or vehicleModel:FindFirstChildWhichIsA("BasePart")) or seat
+                
                 if seat:IsA("VehicleSeat") then
                     seat.MaxSpeed = vehicleSpeed
                     if seat.Throttle > 0 then
+                        -- เร่งความไปข้างหน้าแบบนิ่มนวลและเลิศ
                         seat.AssemblyLinearVelocity = seat.CFrame.LookVector * vehicleSpeed
                     elseif seat.Throttle < 0 then
-                        seat.AssemblyLinearVelocity = -seat.CFrame.LookVector * (vehicleSpeed / 2)
+                        -- ถอยหลังหรือเบรกนิ่มๆ
+                        seat.AssemblyLinearVelocity = seat.CFrame.LookVector * 0
                     end
-                elseif seat:IsA("Seat") then
-                    local vehicleModel = seat.Parent
-                    if vehicleModel then
-                        local rootPart = vehicleModel.PrimaryPart or vehicleModel:FindFirstChild("HumanoidRootPart") or vehicleModel:FindFirstChildWhichIsA("BasePart")
-                        if rootPart then
-                            rootPart.AssemblyLinearVelocity = rootPart.CFrame.LookVector * (vehicleSpeed / 2)
-                        end
+                elseif seat:IsA("Seat") or rootPart then
+                    -- รองรับยานพาหนะทั่วไป (รถ, เรือ, เครื่องบิน ฯลฯ) ที่ไม่มี VehicleSeat โดยตรง
+                    if UserInputService:IsKeyDown(Enum.KeyCode.W) or UserInputService:IsKeyDown(Enum.KeyCode.Up) then
+                        rootPart.AssemblyLinearVelocity = rootPart.CFrame.LookVector * vehicleSpeed
+                    elseif UserInputService:IsKeyDown(Enum.KeyCode.S) or UserInputService:IsKeyDown(Enum.KeyCode.Down) then
+                        -- เบรกหยุดทันทีเมื่อกดถอยหลัง
+                        rootPart.AssemblyLinearVelocity = Vector3.new(0, rootPart.AssemblyLinearVelocity.Y, 0)
                     end
                 end
             end
@@ -1009,21 +1014,56 @@ end)
 local function setInvisible(enabled)
     local char = getCharacter()
     if not char then return end
+    
+    local humanoid = char:FindFirstChildOfClass("Humanoid")
+    
     if enabled then
         savedTransparency = {}
         for _, obj in ipairs(char:GetDescendants()) do
             if obj:IsA("BasePart") or obj:IsA("Decal") or obj:IsA("Texture") then
                 savedTransparency[obj] = obj.Transparency
-                pcall(function() obj.Transparency = 1 end)
+                pcall(function() 
+                    obj.Transparency = 1 
+                    if obj:IsA("BasePart") then
+                        obj.CanCollide = false
+                    end
+                end)
             end
         end
+        
+        pcall(function()
+            if humanoid then
+                humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+            end
+            for _, child in ipairs(char:GetChildren()) do
+                if child:IsA("BillboardGui") then
+                    child.Enabled = false
+                end
+            end
+        end)
     else
         for obj, value in pairs(savedTransparency) do
             if obj and obj.Parent then
-                pcall(function() obj.Transparency = value end)
+                pcall(function() 
+                    obj.Transparency = value 
+                    if obj:IsA("BasePart") then
+                        obj.CanCollide = true
+                    end
+                end)
             end
         end
         savedTransparency = {}
+        
+        pcall(function()
+            if humanoid then
+                humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.Viewer
+            end
+            for _, child in ipairs(char:GetChildren()) do
+                if child:IsA("BillboardGui") then
+                    child.Enabled = true
+                end
+            end
+        end)
     end
 end
 
@@ -1528,4 +1568,4 @@ task.spawn(function()
     end)
 end)
 
-print("⚡ APICHAT DOMAIN v2.7.1 Loaded Successfully with Vehicle Speed!")
+print("⚡ APICHAT DOMAIN v2.7.5 Loaded Successfully!")
